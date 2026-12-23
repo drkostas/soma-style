@@ -1,31 +1,15 @@
 import { Text as RNText, type TextProps } from "react-native";
+import { textClass, type TextVariant } from "./text-class";
 
-export type TextVariant =
-  | "display"
-  | "headline"
-  | "title"
-  | "body"
-  | "caption"
-  | "eyebrow"
-  | "micro";
-
-const VARIANTS: Record<TextVariant, string> = {
-  display: "text-display text-text",
-  headline: "text-headline text-text",
-  title: "text-title text-text",
-  body: "text-body text-text",
-  caption: "text-caption text-text",
-  eyebrow: "text-eyebrow text-text-muted uppercase",
-  micro: "text-micro text-text-muted",
-};
+export type { TextVariant };
 
 export interface SomaTextProps extends TextProps {
   variant?: TextVariant;
-  /** Extra NativeWind classes (e.g. a color override like `text-warm`). */
+  /** Extra NativeWind classes. A colour such as `text-warm` takes the place of the variant's own. */
   className?: string;
 }
 
 /** Typography primitive — the shared type scale, matching the web `.t-*` classes. */
 export function Text({ variant = "body", className, ...props }: SomaTextProps) {
-  return <RNText className={`${VARIANTS[variant]} ${className ?? ""}`} {...props} />;
+  return <RNText className={textClass(variant, className)} {...props} />;
 }
