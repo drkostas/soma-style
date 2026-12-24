@@ -75,6 +75,25 @@ Import the plain CSS variables and reference them directly:
 
 The main entry (`soma-style`) is a small React Native UI kit (`Text`, `Button`, `Card`, `Pill`, `Ring`, `Sparkline` and others). It needs `react`, `react-native`, `react-native-svg` and `nativewind`. The last three are optional peer dependencies, so a web app that uses only the CSS files and `soma-style/colors` does not install React Native.
 
+## Pictures of an app
+
+The apps that use these components need a look on a real phone after an upgrade, because a unit test does not see a wrong color. The action in [app-pictures](app-pictures/action.yml) builds an Expo app on GitHub, opens it on an Android emulator with example data and keeps a picture and the texts of every screen. A run takes about half an hour.
+
+```yaml
+on:
+  pull_request:
+    paths: ["universal/**"]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: drkostas/soma-style/app-pictures@<commit>
+```
+
+The app says in `scripts/pictures-data.ts` what the example server answers and which screens to keep. The fields are described at the top of [pictures.mjs](app-pictures/pictures.mjs).
+
 ## Develop
 
 ```bash
