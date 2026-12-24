@@ -26,6 +26,10 @@
  *   back    true to press Android's Back button first
  *   pages   how many parts of a long page to keep at most, 1 when it is absent
  *
+ * A screen that does not come is written down with a picture (failed-<name>), and the job goes on with the
+ * next one, so one run names all of them. It ends with an error in that case, and it stops early after
+ * three such screens in a row, because the app itself is broken then.
+ *
  * It needs an emulator with a release build on it, made with EXPO_PUBLIC_API_URL=http://10.0.2.2:3472,
  * which is how an emulator reaches the machine it runs on. action.yml does all of that.
  */
@@ -101,14 +105,15 @@ const nodes = (xml) =>
 const texts = (xml) => nodes(xml).map((n) => n.text).filter(Boolean);
 const tap = ({ x, y }) => shell(`input tap ${x} ${y}`);
 
+let current = "start";
 async function until(what, seconds, check) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(1000)) {
     const found = await check();
     if (found) return found;
   }
-  await picture("failed");
-  writeFileSync(`${OUT}/failed.xml`, await screen());
-  writeFileSync(`${OUT}/failed-log.txt`, await shell("logcat -d -s ReactNativeJS:V AndroidRuntime:E ActivityManager:I ActivityTaskManager:I | tail -300"));
+  await picture(`failed-${current}`);
+  writeFileSync(`${OUT}/failed-${current}.xml`, await screen());
+  writeFileSync(`${OUT}/failed-${current}-log.txt`, await shell("logcat -d -s ReactNativeJS:V AndroidRuntime:E ActivityManager:I ActivityTaskManager:I | tail -300"));
   throw new Error(`${what} was not there after ${seconds} seconds. The app asked for ${[...asked].join(", ") || "nothing"}`);
 }
 
@@ -141,8 +146,16 @@ async function keep({ name, shows, pages = 1 }) {
     writeFileSync(`${OUT}/${file}.txt`, `${all.join("\n")}\n`);
     console.log(`${file}: ${all.length} texts`);
   }
-  // Back to the top, so the next screen can start from the buttons there.
-  for (; page > 2; page--) await shell("input swipe 540 700 540 1900 200");
+  // Back to the top, so the next screen can start from the buttons there. A slow emulator loses some of
+  // the movements, so it goes on until the page does not move any more.
+  const up = () => shell("input swipe 540 700 540 1900 200");
+  for (let part = page; part > 2; part--) await up();
+  for (let tries = 0, last = ""; page > 2 && tries < 10; tries++) {
+    await up();
+    const now = await shown(name, []);
+    if (now === last) break;
+    last = now;
+  }
 }
 
 /** Names the activity, because Android does not find an Expo app's by the package alone. */
@@ -178,7 +191,7 @@ for (const c of ["enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged
 
 await shell(`am force-stop ${APP}`);
 await start();
-for (const screen of screens) {
+async function visit(screen) {
   const { tab, link, row, type, back } = screen;
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
   if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
@@ -198,14 +211,34 @@ for (const screen of screens) {
   await keep(screen);
 }
 
+const missing = [];
+let inARow = 0;
+/** Does one thing for one screen, and writes a failure down instead of ending there. */
+async function attempt(name, work) {
+  if (inARow === 3) return;
+  current = name;
+  try {
+    await work();
+    inARow = 0;
+  } catch (error) {
+    inARow++;
+    missing.push(error.message);
+    console.log(error.message);
+  }
+}
+for (const screen of screens) await attempt(screen.name, () => visit(screen));
+
 if (failing) {
   broken = true;
-  await shell(`am force-stop ${APP}`);
-  await start();
-  await keep(failing);
+  await attempt(failing.name, async () => {
+    await shell(`am force-stop ${APP}`);
+    await start();
+    await keep(failing);
+  });
 }
 
 const never = Object.keys(answers).filter((path) => !asked.has(path));
-if (never.length) throw new Error(`the app never asked for ${never.join(", ")}`);
+if (never.length) missing.push(`the app never asked for ${never.join(", ")}`);
 await demo("exit");
 server.close();
+if (missing.length) throw new Error(`${missing.length} of the screens did not come.\n${missing.join("\n")}${inARow === 3 ? "\nThe job stopped after three in a row." : ""}`);
