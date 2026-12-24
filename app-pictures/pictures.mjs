@@ -15,15 +15,16 @@
  *                              `screens`, the pictures to take, one after the other
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
- * One entry of `screens` is { name, shows, tab?, link?, type?, back?, pages? }.
+ * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages? }.
  *
  *   name    of the files
- *   shows   texts that stand there only once the data has come
- *   tab     the tab to press first
+ *   shows   texts that stand there once the data has come
+ *   tab     the tab to press first, or a button, by its text or its testID
  *   link    a path of the app to open first, for a screen without a tab
+ *   row     something further down the page to press first, by its text or its testID
  *   type    what to write into the first field
  *   back    true to press Android's Back button first
- *   pages   how many parts of a long page to keep, 1 when it is absent
+ *   pages   how many parts of a long page to keep at most, 1 when it is absent
  *
  * It needs an emulator with a release build on it, made with EXPO_PUBLIC_API_URL=http://10.0.2.2:3472,
  * which is how an emulator reaches the machine it runs on. action.yml does all of that.
@@ -43,9 +44,18 @@ mkdirSync(OUT, { recursive: true });
 
 let broken = false;
 const asked = new Set();
+let open = 0;
+let lastAnswer = 0;
+/** No request waits for its answer, and the app had two seconds to show the last one or to ask more. */
+const quiet = () => open === 0 && Date.now() - lastAnswer > 2000;
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, "http://localhost");
   asked.add(pathname);
+  open++;
+  res.on("close", () => {
+    open--;
+    lastAnswer = Date.now();
+  });
   if (real && !broken) {
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(await req.toArray());
     const { host, connection, "content-length": length, ...headers } = req.headers;
@@ -102,14 +112,14 @@ async function until(what, seconds, check) {
   throw new Error(`${what} was not there after ${seconds} seconds. The app asked for ${[...asked].join(", ") || "nothing"}`);
 }
 
-/** Waits until the screen shows every text and two looks in a row are the same. */
+/** Waits until the screen shows every text, every request has its answer and two looks in a row are the same. */
 async function shown(name, expected) {
   let last = "";
   return until(`${name} with ${expected.join(", ")}`, 120, async () => {
     const now = await front();
     // A style can turn a label into capitals, so the case does not count.
     const all = texts(now).join("\n").toLowerCase();
-    const ready = now !== "" && now === last && expected.every((t) => all.includes(t.toLowerCase()));
+    const ready = now !== "" && now === last && quiet() && expected.every((t) => all.includes(t.toLowerCase()));
     last = now;
     return ready && now;
   });
@@ -117,15 +127,22 @@ async function shown(name, expected) {
 
 /** Keeps the screen as a picture and a text file, and each further part of a long page as well. */
 async function keep({ name, shows, pages = 1 }) {
-  for (let page = 1; page <= pages; page++) {
+  let before = "";
+  let page = 1;
+  for (; page <= pages; page++) {
     // Slow, so the page stops where the finger does and two runs show the same part.
     if (page > 1) await shell("input swipe 540 1700 540 500 2500");
-    const all = texts(await shown(name, page === 1 ? shows : []));
+    const now = await shown(name, page === 1 ? shows : []);
+    if (now === before) break; // the end of the page
+    before = now;
+    const all = texts(now);
     const file = page === 1 ? name : `${name}-part-${page}`;
     await picture(file);
     writeFileSync(`${OUT}/${file}.txt`, `${all.join("\n")}\n`);
     console.log(`${file}: ${all.length} texts`);
   }
+  // Back to the top, so the next screen can start from the buttons there.
+  for (; page > 2; page--) await shell("input swipe 540 700 540 1900 200");
 }
 
 /** Names the activity, because Android does not find an Expo app's by the package alone. */
@@ -150,6 +167,9 @@ async function front() {
   else return xml;
   return "";
 }
+/** The lowest place on the screen where something has this testID or text. */
+const find = async (what) =>
+  nodes(await front()).filter((n) => n.id === what || n.text === what || n.text.startsWith(`${what},`)).sort((a, b) => b.y - a.y)[0];
 const demo = (command) => shell(`am broadcast -a com.android.systemui.demo -e command ${command}`);
 
 // The same status bar in every picture.
@@ -159,12 +179,16 @@ for (const c of ["enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged
 await shell(`am force-stop ${APP}`);
 await start();
 for (const screen of screens) {
-  const { tab, link, type, back } = screen;
+  const { tab, link, row, type, back } = screen;
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
-  if (tab)
-    await tap(await until(`the tab ${tab}`, 180, async () =>
-      nodes(await front()).filter((n) => n.text === tab || n.text.startsWith(`${tab},`)).sort((a, b) => b.y - a.y)[0]));
+  if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
   if (link) await shell(`am start -W -a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
+  if (row)
+    await tap(await until(`the row ${row}`, 180, async () => {
+      const found = await find(row);
+      if (!found && quiet()) await shell("input swipe 540 1700 540 900 1500");
+      return found;
+    }));
   if (type) {
     await tap(await until("a field to type in", 60, async () => nodes(await front()).find((n) => n.kind === "android.widget.EditText")));
     await shell(`input text ${type.replaceAll(" ", "%s")}`);
