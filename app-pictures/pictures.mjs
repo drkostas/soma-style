@@ -15,12 +15,13 @@
  *                              `screens`, the pictures to take, one after the other
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
- * One entry of `screens` is { name, shows, tab?, link?, type?, back?, pages? }.
+ * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages? }.
  *
  *   name    of the files
  *   shows   texts that stand there once the data has come
  *   tab     the tab to press first, or a button, by its text or its testID
  *   link    a path of the app to open first, for a screen without a tab
+ *   row     something further down the page to press first, by its text or its testID
  *   type    what to write into the first field
  *   back    true to press Android's Back button first
  *   pages   how many parts of a long page to keep at most, 1 when it is absent
@@ -127,7 +128,8 @@ async function shown(name, expected) {
 /** Keeps the screen as a picture and a text file, and each further part of a long page as well. */
 async function keep({ name, shows, pages = 1 }) {
   let before = "";
-  for (let page = 1; page <= pages; page++) {
+  let page = 1;
+  for (; page <= pages; page++) {
     // Slow, so the page stops where the finger does and two runs show the same part.
     if (page > 1) await shell("input swipe 540 1700 540 500 2500");
     const now = await shown(name, page === 1 ? shows : []);
@@ -139,6 +141,8 @@ async function keep({ name, shows, pages = 1 }) {
     writeFileSync(`${OUT}/${file}.txt`, `${all.join("\n")}\n`);
     console.log(`${file}: ${all.length} texts`);
   }
+  // Back to the top, so the next screen can start from the buttons there.
+  for (; page > 2; page--) await shell("input swipe 540 700 540 1900 200");
 }
 
 /** Names the activity, because Android does not find an Expo app's by the package alone. */
@@ -163,6 +167,9 @@ async function front() {
   else return xml;
   return "";
 }
+/** The lowest place on the screen where something has this testID or text. */
+const find = async (what) =>
+  nodes(await front()).filter((n) => n.id === what || n.text === what || n.text.startsWith(`${what},`)).sort((a, b) => b.y - a.y)[0];
 const demo = (command) => shell(`am broadcast -a com.android.systemui.demo -e command ${command}`);
 
 // The same status bar in every picture.
@@ -172,12 +179,16 @@ for (const c of ["enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged
 await shell(`am force-stop ${APP}`);
 await start();
 for (const screen of screens) {
-  const { tab, link, type, back } = screen;
+  const { tab, link, row, type, back } = screen;
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
-  if (tab)
-    await tap(await until(`the tab ${tab}`, 180, async () =>
-      nodes(await front()).filter((n) => n.id === tab || n.text === tab || n.text.startsWith(`${tab},`)).sort((a, b) => b.y - a.y)[0]));
+  if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
   if (link) await shell(`am start -W -a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
+  if (row)
+    await tap(await until(`the row ${row}`, 180, async () => {
+      const found = await find(row);
+      if (!found && quiet()) await shell("input swipe 540 1700 540 900 1500");
+      return found;
+    }));
   if (type) {
     await tap(await until("a field to type in", 60, async () => nodes(await front()).find((n) => n.kind === "android.widget.EditText")));
     await shell(`input text ${type.replaceAll(" ", "%s")}`);
