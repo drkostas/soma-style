@@ -141,8 +141,16 @@ async function keep({ name, shows, pages = 1 }) {
     writeFileSync(`${OUT}/${file}.txt`, `${all.join("\n")}\n`);
     console.log(`${file}: ${all.length} texts`);
   }
-  // Back to the top, so the next screen can start from the buttons there.
-  for (; page > 2; page--) await shell("input swipe 540 700 540 1900 200");
+  // Back to the top, so the next screen can start from the buttons there. A slow emulator loses some of
+  // the movements, so it goes on until the page does not move any more.
+  const up = () => shell("input swipe 540 700 540 1900 200");
+  for (let part = page; part > 2; part--) await up();
+  for (let tries = 0, last = ""; page > 2 && tries < 10; tries++) {
+    await up();
+    const now = await shown(name, []);
+    if (now === last) break;
+    last = now;
+  }
 }
 
 /** Names the activity, because Android does not find an Expo app's by the package alone. */
