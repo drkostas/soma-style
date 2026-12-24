@@ -196,12 +196,17 @@ async function visit(screen) {
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
   if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
   if (link) await shell(`am start -W -a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
-  if (row)
+  if (row) {
+    // A row at the lower edge lies under the tab bar, and a touch there presses the bar. So the page goes
+    // on until the row stands above it, or until the page has ended and the row does not move any more.
+    let last;
     await tap(await until(`the row ${row}`, 180, async () => {
       const found = await find(row);
-      if (!found && quiet()) await shell("input swipe 540 1700 540 900 1500");
-      return found;
+      if (found && (found.y < 1900 || found.y === last)) return found;
+      last = found?.y;
+      if (quiet()) await shell(`input swipe 540 1700 540 ${found ? 1300 : 900} 1500`);
     }));
+  }
   if (type) {
     await tap(await until("a field to type in", 60, async () => nodes(await front()).find((n) => n.kind === "android.widget.EditText")));
     await shell(`input text ${type.replaceAll(" ", "%s")}`);
