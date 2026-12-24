@@ -2,7 +2,9 @@
 
 # soma-style
 
-Shared design tokens for the soma ecosystem. One source of truth for macro colors, the chart palette, and the Tailwind v4 theme, so soma and the standalone macro-engine / hevy2garmin / garmin-auth UIs all render the same palette instead of each copy-pasting hex values.
+[![part of soma](https://img.shields.io/badge/part%20of-soma-77c8d1)](https://github.com/drkostas/soma)
+
+Shared design tokens for the [soma](https://github.com/drkostas/soma) ecosystem. One source of truth for macro colors, the chart palette, and the Tailwind v4 theme, so soma and the standalone macro-engine / hevy2garmin / garmin-auth UIs all render the same palette instead of each copy-pasting hex values.
 
 ![macro palette](https://raw.githubusercontent.com/drkostas/soma-style/main/assets/palette-banner.png)
 
@@ -79,3 +81,9 @@ The main entry (`soma-style`) is a small React Native UI kit (`Text`, `Button`, 
 npm run build   # tsc → dist/
 npm test        # vitest
 ```
+
+## Related projects
+
+- [soma](https://github.com/drkostas/soma) is a self-hosted dashboard for Garmin, Hevy and Strava data.
+- [hevy2garmin](https://github.com/drkostas/hevy2garmin) syncs Hevy gym workouts to Garmin Connect.
+- [macro-engine](https://github.com/drkostas/macro-engine) is a self-hosted nutrition tracker.
