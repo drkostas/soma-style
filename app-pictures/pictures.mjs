@@ -9,7 +9,9 @@
  * It runs in the folder of the app and reads two files there.
  *
  *   app.json                   the name, the scheme and the Android package
- *   scripts/pictures-data.ts   `answers`, what the example server says for each path
+ *   scripts/pictures-data.ts   `answers`, what the example server says for each path, or
+ *                              `server`, the address of a real server with example data, which the
+ *                              job has started before
  *                              `screens`, the pictures to take, one after the other
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
@@ -36,14 +38,28 @@ import { promisify } from "node:util";
 
 const OUT = process.env.OUT ?? "app-pictures";
 const { name: NAME, scheme: SCHEME, android: { package: APP } } = JSON.parse(readFileSync("app.json", "utf8")).expo;
-const { answers, screens, failing } = await import(pathToFileURL(resolve("scripts/pictures-data.ts")));
+const { answers = {}, server: real, screens, failing } = await import(pathToFileURL(resolve("scripts/pictures-data.ts")));
 mkdirSync(OUT, { recursive: true });
 
 let broken = false;
 const asked = new Set();
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, "http://localhost");
   asked.add(pathname);
+  if (real && !broken) {
+    const body = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(await req.toArray());
+    const { host, connection, "content-length": length, ...headers } = req.headers;
+    try {
+      const said = await fetch(new URL(req.url, real), { method: req.method, headers, body, redirect: "manual" });
+      if (said.status >= 500) console.log(`${said.status} for ${pathname}`);
+      res.writeHead(said.status, { "Content-Type": said.headers.get("content-type") ?? "application/json" });
+      return res.end(Buffer.from(await said.arrayBuffer()));
+    } catch (error) {
+      console.log(`no answer for ${pathname}. ${error.cause?.code ?? error}`);
+      res.writeHead(502, { "Content-Type": "application/json" });
+      return res.end('{"error":"no answer"}');
+    }
+  }
   const status = broken ? 500 : pathname in answers ? 200 : 404;
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(status === 200 ? answers[pathname] : { error: "example" }));
