@@ -13,13 +13,14 @@
  *                              `screens`, the pictures to take, one after the other
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
- * One entry of `screens` is { name, shows, tab?, link?, type?, pages? }.
+ * One entry of `screens` is { name, shows, tab?, link?, type?, back?, pages? }.
  *
  *   name    of the files
  *   shows   texts that stand there only once the data has come
  *   tab     the tab to press first
  *   link    a path of the app to open first, for a screen without a tab
  *   type    what to write into the first field
+ *   back    true to press Android's Back button first
  *   pages   how many parts of a long page to keep, 1 when it is absent
  *
  * It needs an emulator with a release build on it, made with EXPO_PUBLIC_API_URL=http://10.0.2.2:3472,
@@ -142,7 +143,7 @@ for (const c of ["enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged
 await shell(`am force-stop ${APP}`);
 await start();
 for (const screen of screens) {
-  const { tab, link, type } = screen;
+  const { tab, link, type, back } = screen;
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
   if (tab)
     await tap(await until(`the tab ${tab}`, 180, async () =>
@@ -153,6 +154,7 @@ for (const screen of screens) {
     await shell(`input text ${type.replaceAll(" ", "%s")}`);
     await shell("input keyevent KEYCODE_ESCAPE"); // puts the keyboard away
   }
+  if (back) await shell("input keyevent KEYCODE_BACK");
   await keep(screen);
 }
 
