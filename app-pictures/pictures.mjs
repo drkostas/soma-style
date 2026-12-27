@@ -16,7 +16,7 @@
  *                              `films`, what moves in the app, as short films (optional)
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
- * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages? }.
+ * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages?, letters? }.
  *
  *   name    of the files
  *   shows   texts that stand there once the data has come
@@ -26,6 +26,8 @@
  *   type    what to write into the first field
  *   back    true to press Android's Back button first
  *   pages   how many parts of a long page to keep at most, 1 when it is absent
+ *   letters how large the phone sets all letters, 2 for the largest setting of Android. The app starts
+ *           again before and after such a screen
  *
  * One entry of `films` is { name, shows, seconds, tab?, link?, row?, type?, back?, swipes? }.
  *
@@ -239,18 +241,24 @@ async function attempt(name, work) {
     console.log(error.message);
   }
 }
+/** Changes a setting of the phone and starts the app again, which reads some of them only then. */
+async function set(...settings) {
+  for (const setting of settings) await shell(`settings put ${setting}`);
+  await shell(`am force-stop ${APP}`);
+  await start();
+}
+const letters = (scale) => set(`system font_scale ${scale}`);
+const motion = (scale) => set(...["window_animation", "transition_animation", "animator_duration"].map((what) => `global ${what}_scale ${scale}`));
+
 for (const screen of screens) {
+  if (screen.letters) await letters(screen.letters);
   await attempt(screen.name, async () => {
     await go(screen);
     await keep(screen);
   });
+  if (screen.letters) await letters(1);
 }
 
-const motion = async (scale) => {
-  for (const what of ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]) await shell(`settings put global ${what} ${scale}`);
-  await shell(`am force-stop ${APP}`);
-  await start();
-};
 if (films.length) {
   await motion(1);
   for (const film of films) {
