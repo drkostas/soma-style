@@ -251,12 +251,16 @@ const letters = (scale) => set(`system font_scale ${scale}`);
 const motion = (scale) => set(...["window_animation", "transition_animation", "animator_duration"].map((what) => `global ${what}_scale ${scale}`));
 
 for (const screen of screens) {
-  if (screen.letters) await letters(screen.letters);
   await attempt(screen.name, async () => {
-    await go(screen);
-    await keep(screen);
+    try {
+      if (screen.letters) await letters(screen.letters);
+      await go(screen);
+      await keep(screen);
+    } finally {
+      // Also after a failure, because the later screens would get the large letters too.
+      if (screen.letters) await letters(1);
+    }
   });
-  if (screen.letters) await letters(1);
 }
 
 if (films.length) {
