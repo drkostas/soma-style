@@ -34,6 +34,10 @@ runs:
         npx expo prebuild --platform android --no-install
         # A release build refuses plain http, and the example server has no certificate.
         manifest=android/app/src/main/AndroidManifest.xml
+        if grep -q 'usesCleartextTraffic="false"' "$manifest"; then
+          echo "::error::The app forbids plain http (usesCleartextTraffic is false), and the example server has no certificate. Allow it for this build."
+          exit 1
+        fi
         # An app that allows it by itself has the word already, and Android refuses a manifest with it twice.
         grep -q 'usesCleartextTraffic="true"' "$manifest" || sed -i 's/<application /<application android:usesCleartextTraffic="true" /' "$manifest"
         grep -q 'usesCleartextTraffic="true"' "$manifest"

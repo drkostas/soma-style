@@ -99,7 +99,14 @@ const server = createServer(async (req, res) => {
   let said = { status: broken ? 500 : 404, body: { error: "example" } };
   if (!broken && pathname in answers) {
     const answer = answers[pathname];
-    said = typeof answer === "function" ? await answer({ method: req.method, headers: req.headers, body: read(Buffer.concat(await req.toArray()).toString()) }) : { body: answer };
+    if (typeof answer === "function") {
+      const question = { method: req.method, headers: req.headers, body: read(Buffer.concat(await req.toArray()).toString()) };
+      try {
+        said = await answer(question);
+      } catch (error) {
+        throw new Error(`the answer for ${pathname} in scripts/pictures-data.ts failed. ${error}`, { cause: error });
+      }
+    } else said = { body: answer };
   }
   res.writeHead(said.status ?? 200, { "Content-Type": "application/json", ...said.headers });
   res.end(JSON.stringify(said.body));
@@ -184,11 +191,23 @@ async function keep({ name, shows, pages = 1 }) {
   }
 }
 
-/** Names the activity, because Android does not find an Expo app's by the package alone. */
+/**
+ * Names the activity, because Android does not find an Expo app's by the package alone. A slow emulator
+ * sometimes never answers one start, although the app works, so the app is stopped and started again.
+ */
 async function start() {
-  const said = (await shell(`am start -W -n ${APP}/.MainActivity 2>&1`)).replaceAll("\n", " ");
-  if (said.includes("Error")) throw new Error(`the app did not start. ${said}`);
-  return said;
+  let said = "";
+  for (let tries = 1; tries <= 3; tries++) {
+    try {
+      said = (await shell(`am start -W -n ${APP}/.MainActivity 2>&1`)).replaceAll("\n", " ");
+      if (!said.includes("Error")) return said;
+    } catch (error) {
+      said = error.killed ? "Android gave no answer for a minute" : `${error.stdout || error.message}`.trim();
+    }
+    console.log(`the app did not start, try ${tries} of 3. ${said}`);
+    await shell(`am force-stop ${APP}`);
+  }
+  throw new Error(`the app did not start in 3 tries. ${said}`);
 }
 /**
  * The screen once the app is on it. A fresh emulator is slow, and its home screen can stop answering
