@@ -68,7 +68,7 @@ module.exports = {
       },
       fontSize: {
         // Typography scale (the web .t-* classes have the same sizes). Android draws nothing outside a
-        // line, so a line is at least 1.12 times as high as its letters, or a "g" loses its lower end.
+        // line, so a line is at least 1.11 times as high as its letters, or a "g" loses its lower end.
         display: ["48px", { lineHeight: "56px", fontWeight: "700", letterSpacing: "-1.4px" }],
         headline: ["24px", { lineHeight: "28px", fontWeight: "700", letterSpacing: "-0.5px" }],
         title: ["18px", { lineHeight: "22px", fontWeight: "600", letterSpacing: "-0.2px" }],

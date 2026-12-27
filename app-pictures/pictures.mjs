@@ -13,9 +13,10 @@
  *                              `server`, the address of a real server with example data, which the
  *                              job has started before
  *                              `screens`, the pictures to take, one after the other
+ *                              `films`, what moves in the app, as short films (optional)
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
- * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages? }.
+ * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages?, letters? }.
  *
  *   name    of the files
  *   shows   texts that stand there once the data has come
@@ -25,6 +26,16 @@
  *   type    what to write into the first field
  *   back    true to press Android's Back button first
  *   pages   how many parts of a long page to keep at most, 1 when it is absent
+ *   letters how large the phone sets all letters, 2 for the largest setting of Android. The app starts
+ *           again before and after such a screen
+ *
+ * One entry of `films` is { name, shows, seconds, tab?, link?, row?, type?, back?, swipes? }.
+ *
+ *   seconds   how long the film is, 180 at most
+ *   swipes    how many times to move the page up first, for something further down
+ *
+ * An emulator in CI has Android's animations switched off, so for the pictures the app is on a phone
+ * that asks for less motion. For the films they are switched on, and the app starts again.
  *
  * A screen that does not come is written down with a picture (failed-<name>), and the job goes on with the
  * next one, so one run names all of them. It ends with an error in that case, and it stops early after
@@ -43,7 +54,7 @@ import { promisify } from "node:util";
 
 const OUT = process.env.OUT ?? "app-pictures";
 const { name: NAME, scheme: SCHEME, android: { package: APP } } = JSON.parse(readFileSync("app.json", "utf8")).expo;
-const { answers = {}, server: real, screens, failing } = await import(pathToFileURL(resolve("scripts/pictures-data.ts")));
+const { answers = {}, server: real, screens, films = [], failing } = await import(pathToFileURL(resolve("scripts/pictures-data.ts")));
 mkdirSync(OUT, { recursive: true });
 
 let broken = false;
@@ -81,9 +92,9 @@ const server = createServer(async (req, res) => {
 await new Promise((ready) => server.listen(3472, "127.0.0.1", ready));
 
 // Never the synchronous form, because the server above could not answer the app while adb runs.
-const adb = async (args, encoding) =>
-  (await promisify(execFile)("adb", args, { timeout: 60_000, maxBuffer: 64 << 20, encoding })).stdout;
-const shell = async (command) => (await adb(["shell", command], "utf8")).replaceAll("\r", "");
+const adb = async (args, encoding, seconds = 60) =>
+  (await promisify(execFile)("adb", args, { timeout: seconds * 1000, maxBuffer: 64 << 20, encoding })).stdout;
+const shell = async (command, seconds) => (await adb(["shell", command], "utf8", seconds)).replaceAll("\r", "");
 const picture = async (name) => writeFileSync(`${OUT}/${name}.png`, await adb(["exec-out", "screencap", "-p"], "buffer"));
 
 /** What is on the screen, as Android's accessibility tree. Empty while something still moves. */
@@ -191,8 +202,8 @@ for (const c of ["enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged
 
 await shell(`am force-stop ${APP}`);
 await start();
-async function visit(screen) {
-  const { tab, link, row, type, back } = screen;
+/** Goes to a screen the way a person does. */
+async function go({ tab, link, row, type, back }) {
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
   if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
   if (link) await shell(`am start -W -a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
@@ -213,7 +224,6 @@ async function visit(screen) {
     await shell("input keyevent KEYCODE_ESCAPE"); // puts the keyboard away
   }
   if (back) await shell("input keyevent KEYCODE_BACK");
-  await keep(screen);
 }
 
 const missing = [];
@@ -231,7 +241,39 @@ async function attempt(name, work) {
     console.log(error.message);
   }
 }
-for (const screen of screens) await attempt(screen.name, () => visit(screen));
+/** Changes a setting of the phone and starts the app again, which reads some of them only then. */
+async function set(...settings) {
+  for (const setting of settings) await shell(`settings put ${setting}`);
+  await shell(`am force-stop ${APP}`);
+  await start();
+}
+const letters = (scale) => set(`system font_scale ${scale}`);
+const motion = (scale) => set(...["window_animation", "transition_animation", "animator_duration"].map((what) => `global ${what}_scale ${scale}`));
+
+for (const screen of screens) {
+  if (screen.letters) await letters(screen.letters);
+  await attempt(screen.name, async () => {
+    await go(screen);
+    await keep(screen);
+  });
+  if (screen.letters) await letters(1);
+}
+
+if (films.length) {
+  await motion(1);
+  for (const film of films) {
+    await attempt(film.name, async () => {
+      await go(film);
+      await shown(film.name, film.shows);
+      for (let i = 0; i < (film.swipes ?? 0); i++) await shell("input swipe 540 1700 540 500 1500");
+      // Two thirds of the screen's size, because the emulator draws and films with the same processor.
+      await shell(`screenrecord --size 720x1600 --time-limit ${film.seconds} /sdcard/film.mp4`, film.seconds + 60);
+      await adb(["pull", "/sdcard/film.mp4", `${OUT}/${film.name}.mp4`], "utf8");
+      console.log(`${film.name}: ${film.seconds} seconds`);
+    });
+  }
+  await motion(0);
+}
 
 if (failing) {
   broken = true;
