@@ -9,27 +9,30 @@
  * It runs in the folder of the app and reads two files there.
  *
  *   app.json                   the name, the scheme and the Android package
- *   scripts/pictures-data.ts   `answers`, what the example server says for each path, or
+ *   scripts/pictures-data.ts   `answers`, what the example server says for each path. A function there
+ *                              gets { method, headers, body } and gives { status, headers, body }, for an
+ *                              answer that depends on the question, such as a sign-in, or
  *                              `server`, the address of a real server with example data, which the
  *                              job has started before
  *                              `screens`, the pictures to take, one after the other
  *                              `films`, what moves in the app, as short films (optional)
  *                              `failing`, one more picture while the server answers 500 (optional)
  *
- * One entry of `screens` is { name, shows, tab?, link?, row?, type?, back?, pages?, letters? }.
+ * One entry of `screens` is { name, shows, tab?, link?, row?, type?, into?, back?, pages?, letters? }.
  *
  *   name    of the files
  *   shows   texts that stand there once the data has come
  *   tab     the tab to press first, or a button, by its text or its testID
  *   link    a path of the app to open first, for a screen without a tab
  *   row     something further down the page to press first, by its text or its testID
- *   type    what to write into the first field
+ *   type    what to write into the first field, or into the one that `into` names
+ *   into    the field to write into, by its text, its label or its testID
  *   back    true to press Android's Back button first
  *   pages   how many parts of a long page to keep at most, 1 when it is absent
  *   letters how large the phone sets all letters, 2 for the largest setting of Android. The app starts
  *           again before and after such a screen
  *
- * One entry of `films` is { name, shows, seconds, tab?, link?, row?, type?, back?, swipes? }.
+ * One entry of `films` is { name, shows, seconds, tab?, link?, row?, type?, into?, back?, swipes? }.
  *
  *   seconds   how long the film is, 180 at most
  *   swipes    how many times to move the page up first, for something further down
@@ -63,6 +66,14 @@ let open = 0;
 let lastAnswer = 0;
 /** No request waits for its answer, and the app had two seconds to show the last one or to ask more. */
 const quiet = () => open === 0 && Date.now() - lastAnswer > 2000;
+/** What came with a request, as JSON where it is. */
+const read = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text || null;
+  }
+};
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, "http://localhost");
   asked.add(pathname);
@@ -85,9 +96,13 @@ const server = createServer(async (req, res) => {
       return res.end('{"error":"no answer"}');
     }
   }
-  const status = broken ? 500 : pathname in answers ? 200 : 404;
-  res.writeHead(status, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(status === 200 ? answers[pathname] : { error: "example" }));
+  let said = { status: broken ? 500 : 404, body: { error: "example" } };
+  if (!broken && pathname in answers) {
+    const answer = answers[pathname];
+    said = typeof answer === "function" ? await answer({ method: req.method, headers: req.headers, body: read(Buffer.concat(await req.toArray()).toString()) }) : { body: answer };
+  }
+  res.writeHead(said.status ?? 200, { "Content-Type": "application/json", ...said.headers });
+  res.end(JSON.stringify(said.body));
 });
 await new Promise((ready) => server.listen(3472, "127.0.0.1", ready));
 
@@ -111,7 +126,7 @@ const nodes = (xml) =>
   (xml.match(/<node [^>]*>/g) ?? []).map((n) => {
     const value = (name) => plain(new RegExp(` ${name}="([^"]*)"`).exec(n)?.[1] ?? "");
     const [x1, y1, x2, y2] = value("bounds").match(/\d+/g).map(Number);
-    return { id: value("resource-id"), kind: value("class"), text: value("text") || value("content-desc"), x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
+    return { id: value("resource-id"), kind: value("class"), text: value("text") || value("content-desc"), label: value("content-desc"), x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
   });
 const texts = (xml) => nodes(xml).map((n) => n.text).filter(Boolean);
 const tap = ({ x, y }) => shell(`input tap ${x} ${y}`);
@@ -203,7 +218,7 @@ for (const c of ["enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged
 await shell(`am force-stop ${APP}`);
 await start();
 /** Goes to a screen the way a person does. */
-async function go({ tab, link, row, type, back }) {
+async function go({ tab, link, row, type, into, back }) {
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
   if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
   if (link) await shell(`am start -W -a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
@@ -219,9 +234,17 @@ async function go({ tab, link, row, type, back }) {
     }));
   }
   if (type) {
-    await tap(await until("a field to type in", 60, async () => nodes(await front()).find((n) => n.kind === "android.widget.EditText")));
+    // The words above a field can be the same as its label, so only fields count.
+    const named = (n) => !into || [n.id, n.text, n.label].includes(into);
+    await tap(await until(`the field ${into ?? "to type in"}`, 60, async () => nodes(await front()).find((n) => n.kind === "android.widget.EditText" && named(n))));
     await shell(`input text ${type.replaceAll(" ", "%s")}`);
-    await shell("input keyevent KEYCODE_ESCAPE"); // puts the keyboard away
+    // The keyboard covers half of the screen, and it can come up later than the words.
+    const keyboard = async () => /mInputShown=true/.test(await shell("dumpsys input_method"));
+    for (let i = 0; i < 5 && !(await keyboard()); i++) await sleep(1000);
+    if (await keyboard()) {
+      await shell("input keyevent KEYCODE_BACK");
+      await until("the end of the keyboard", 20, async () => !(await keyboard()));
+    }
   }
   if (back) await shell("input keyevent KEYCODE_BACK");
 }
