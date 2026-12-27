@@ -29,3 +29,13 @@ describe("textClass", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("the sizes of the preset", () => {
+  // Roboto takes 1.172 times the size from its highest to its lowest point, and a "y" ends 0.031 above
+  // the lowest. A lower line loses the same amount at both ends, so 1.172 - 2 * 0.031 is the least.
+  // An eyebrow is always in capitals, and no capital goes below the line that far.
+  it.each(Object.entries(preset.theme.extend.fontSize).filter(([name]) => name !== "eyebrow"))("%s leaves room for the lower end of a letter", (_name, size) => {
+    const [letters, { lineHeight }] = size as [string, { lineHeight: string }];
+    expect(parseFloat(lineHeight) / parseFloat(letters)).toBeGreaterThanOrEqual(1.11);
+  });
+});

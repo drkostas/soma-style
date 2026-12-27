@@ -67,9 +67,10 @@ module.exports = {
         danger: "#e06060",
       },
       fontSize: {
-        // Typography scale (matches the web .t-* classes)
-        display: ["48px", { lineHeight: "48px", fontWeight: "700", letterSpacing: "-1.4px" }],
-        headline: ["24px", { lineHeight: "26px", fontWeight: "700", letterSpacing: "-0.5px" }],
+        // Typography scale (the web .t-* classes have the same sizes). Android draws nothing outside a
+        // line, so a line is at least 1.12 times as high as its letters, or a "g" loses its lower end.
+        display: ["48px", { lineHeight: "56px", fontWeight: "700", letterSpacing: "-1.4px" }],
+        headline: ["24px", { lineHeight: "28px", fontWeight: "700", letterSpacing: "-0.5px" }],
         title: ["18px", { lineHeight: "22px", fontWeight: "600", letterSpacing: "-0.2px" }],
         body: ["14px", { lineHeight: "21px", fontWeight: "400" }],
         caption: ["12px", { lineHeight: "17px", fontWeight: "500" }],
