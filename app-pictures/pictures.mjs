@@ -238,7 +238,13 @@ async function go({ tab, link, row, type, into, back }) {
     const named = (n) => !into || [n.id, n.text, n.label].includes(into);
     await tap(await until(`the field ${into ?? "to type in"}`, 60, async () => nodes(await front()).find((n) => n.kind === "android.widget.EditText" && named(n))));
     await shell(`input text ${type.replaceAll(" ", "%s")}`);
-    await shell("input keyevent KEYCODE_ESCAPE"); // puts the keyboard away
+    // The keyboard covers half of the screen, and it can come up later than the words.
+    const keyboard = async () => /mInputShown=true/.test(await shell("dumpsys input_method"));
+    for (let i = 0; i < 5 && !(await keyboard()); i++) await sleep(1000);
+    if (await keyboard()) {
+      await shell("input keyevent KEYCODE_BACK");
+      await until("the end of the keyboard", 20, async () => !(await keyboard()));
+    }
   }
   if (back) await shell("input keyevent KEYCODE_BACK");
 }
