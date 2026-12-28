@@ -191,24 +191,30 @@ async function keep({ name, shows, pages = 1 }) {
   }
 }
 
+const oneLine = (text) => `${text}`.trim().replaceAll("\n", " ");
 /**
- * Names the activity, because Android does not find an Expo app's by the package alone. A slow emulator
- * sometimes never answers one start, although the app works, so the app is stopped and started again.
+ * Opens the app, at its start or at a link. A slow emulator sometimes never answers, although the app works,
+ * so the app is stopped and opened again. Each try that failed is a warning on the page of the run, because an
+ * app that hangs at its first start would pass otherwise and nobody would see it.
  */
-async function start() {
+async function launch(what, intent) {
   let said = "";
   for (let tries = 1; tries <= 3; tries++) {
     try {
-      said = (await shell(`am start -W -n ${APP}/.MainActivity 2>&1`)).replaceAll("\n", " ");
-      if (!said.includes("Error")) return said;
+      const answer = await shell(`am start -W ${intent} 2>&1`);
+      said = oneLine(answer);
+      if (!/^\s*Error/m.test(answer)) return said;
     } catch (error) {
-      said = error.killed ? "Android gave no answer for a minute" : `${error.stdout || error.message}`.trim();
+      said = error.killed ? "Android gave no answer for a minute" : oneLine(error.stdout || error.message);
     }
-    console.log(`the app did not start, try ${tries} of 3. ${said}`);
-    await shell(`am force-stop ${APP}`);
+    console.log(`::warning title=The app did not open at once::${`${what} did not open, try ${tries} of 3 for ${current}. ${said}`.replaceAll("%", "%25")}`);
+    // When adb itself is silent this fails too, and the sentence after the last try says more than its error.
+    await shell(`am force-stop ${APP}`, 20).catch((error) => console.log(`the app could not be stopped. ${oneLine(error.message)}`));
   }
-  throw new Error(`the app did not start in 3 tries. ${said}`);
+  throw new Error(`${what} did not open in 3 tries. ${said}`);
 }
+/** Names the activity, because Android does not find an Expo app's by the package alone. */
+const start = () => launch("the app", `-n ${APP}/.MainActivity`);
 /**
  * The screen once the app is on it. A fresh emulator is slow, and its home screen can stop answering
  * and cover the app with a message. That one is closed, because it would come back after "Wait".
@@ -240,7 +246,7 @@ await start();
 async function go({ tab, link, row, type, into, back }) {
   // A screen can repeat the name of its tab in a title, and the tab bar is the lowest place it stands.
   if (tab) await tap(await until(`the tab ${tab}`, 180, () => find(tab)));
-  if (link) await shell(`am start -W -a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
+  if (link) await launch(`the link ${link}`, `-a android.intent.action.VIEW -d ${SCHEME}://${link} ${APP}`);
   if (row) {
     // A row at the lower edge lies under the tab bar, and a touch there presses the bar. So the page goes
     // on until the row stands above it, or until the page has ended and the row does not move any more.
